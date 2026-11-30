@@ -36,7 +36,7 @@ import sys
 import time
 
 try:
-    from PIL import Image
+    from PIL import Image, ImageOps
 except ImportError:
     sys.exit("缺 Pillow：pip install Pillow")
 
@@ -98,6 +98,15 @@ def convert(src, dst, max_width, quality, dry):
     except Exception as e:
         return None, f"打不开：{e}"
 
+    # 手机竖着拍的照片，像素其实是横着存的，真实方向写在 EXIF 里。
+    # 不照着转回来，相册里就会出现一张躺倒的人。
+    try:
+        fix = ImageOps.exif_transpose(im)
+        if fix is not None and fix.size != im.size:
+            im = fix
+    except Exception:
+        pass  # EXIF 烂了就按原样转，不因为一行元数据把整张图丢了
+
     orig_size = os.path.getsize(src)
     w, h = im.size
     if getattr(im, "is_animated", False):
@@ -133,8 +142,18 @@ def append_manifest(folder, month, board, line):
     with open(path, "a", encoding="utf-8") as f:
         if new_file:
             f.write(f"# {month} · {BOARD_TITLES.get(board, board)}\n\n")
-            f.write("| 文件 | 尺寸 | 备注 |\n|---|---|---|\n")
+            f.write("| 文件 | 尺寸 | 备注 | 来源 |\n|---|---|---|---|\n")
         f.write(line + "\n")
+
+
+def suspicious_name(name):
+    """文件夹名会不会在网址里出问题：空格、#、?、% 或者中文标点，都会拼出歪链接。"""
+    bad = set(' #?%&+\\/:*"<>|')
+    if any(c in bad for c in name):
+        return True
+    if name.startswith(".") or name.endswith(".") or name.endswith(" "):
+        return True
+    return False
 
 
 def collect(src):
@@ -210,6 +229,8 @@ def main():
     ap.add_argument("--max-width", type=int, default=1600, help="最大宽度，默认 1600")
     ap.add_argument("--keep", action="store_true", help="保留原图（默认转换成功后删除）")
     ap.add_argument("--dry", action="store_true", help="只打印，不落盘也不删")
+    ap.add_argument("--strict-names", action="store_true",
+                    help="板块文件夹名里有空格、#、? 之类会在网址里出问题的字符时，直接停下")
     ap.add_argument("--make-index", nargs="?", const="THIS_MONTH", metavar="YYYY-MM",
                     help="生成该月三个板块的博客相册页，不处理图片；不写参数就是当月")
     ap.add_argument("--site", default=SITE_ROOT, help="博客 source 目录")
@@ -228,6 +249,18 @@ def main():
         sys.exit(f"源目录不存在：{src}")
 
     items, stray = collect(src)
+
+    # 名字会在网址里出问题的板块，单独拎出来说一声。
+    odd = sorted({board for _, board in items if suspicious_name(board)})
+    if odd:
+        print("注意：这些板块文件夹的名字进了网址会出问题（空格、#、?、中文标点之类），"
+              "相册页里的链接可能是歪的：")
+        for b in odd:
+            print(f"  · {b}")
+        print("改名成字母数字下划线最稳，比如「网图_meme」。\n")
+        if args.strict_names:
+            sys.exit("--strict-names：名字不干净就不往下走了，改完名再跑。")
+
     if stray:
         print(f"注意：{len(stray)} 张图直接放在 {src} 根目录，没有归类，脚本不动它们：")
         for s in stray[:10]:
@@ -258,7 +291,8 @@ def main():
         print(f"[{month}/{board}] {os.path.basename(p)} → {name}  {note}")
         if not args.dry and size:
             w, h = Image.open(dst).size
-            append_manifest(folder, month, board, f"| {name} | {w}x{h} |  |")
+            origin = os.path.basename(p)
+            append_manifest(folder, month, board, f"| {name} | {w}x{h} |  | {origin} |")
             done += 1
             total_before += before
             total_after += size

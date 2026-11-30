@@ -34,6 +34,9 @@ python gallery.py --src 待处理 --out .
 # 调质量和宽度
 python gallery.py --quality 82 --max-width 1600
 
+# 板块文件夹名不干净（空格、#、?、中文标点）就当场停下
+python gallery.py --strict-names
+
 # 生成相册页（不给月份就是当月）
 python gallery.py --make-index
 python gallery.py --make-index 2026-11
@@ -59,6 +62,12 @@ BASE_URL = "https://你的名字.github.io/你的图片仓库"
 # Hexo 站点的 source 目录
 SITE_ROOT = r"E:\blog\source"
 ```
+
+## 两件容易踩的事
+
+手机竖着拍的照片，像素其实是横着存的，方向写在 EXIF 里。脚本会照着 EXIF 把图转正再压，不然相册里会出现一张躺倒的人。
+
+板块文件夹的名字会直接进相册页的网址。带空格、`#`、`?` 或者中文标点的名字，拼出来的链接是歪的，点开就是 404。脚本会提醒一句，加 `--strict-names` 就当场停下，改完名再跑。
 
 ## 目录长什么样
 
